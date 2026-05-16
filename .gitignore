@@ -1,0 +1,122 @@
+# ============================================================
+# Secrets — NEVER commit
+# ============================================================
+.env
+.env.local
+.env.*.local
+*.env
+!.env.example
+
+# ============================================================
+# Company-confidential — engineering drawings
+# ============================================================
+*.pdf
+*.PDF
+data/pdf/
+
+# ============================================================
+# Claude Code config — local-only
+# ============================================================
+.claude/
+CLAUDE.md
+AGENTS.md
+
+# ============================================================
+# Python environments (multi-GB)
+# ============================================================
+.venv/
+venv/
+.miniconda/
+miniconda/
+env/
+ENV/
+
+# ============================================================
+# Python build / cache
+# ============================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# pip / poetry / uv
+pip-log.txt
+pip-delete-this-directory.txt
+.cache/
+.uv/
+
+# ============================================================
+# IDE / Editor
+# ============================================================
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ============================================================
+# Project-specific runtime
+# ============================================================
+# Installer/runtime caches (Miniconda installer, model downloads)
+_cache/
+_setup/
+.omc/
+
+# Generated outputs (HTML reports, annotated images, PPT exports)
+output/
+
+# Runtime correction database (changes on every approval)
+data/corrections.db
+data/corrections.db-shm
+data/corrections.db-wal
+
+# PaddleOCR / huggingface cached models (user-level cache, but if downloaded into project)
+data/models/
+data/png/
+
+# Pyinstaller / built distributions
+dist/
+
+# ============================================================
+# Test / coverage
+# ============================================================
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
+.tox/
+.nox/
+nosetests.xml
+coverage.xml
+*.cover
+
+# ============================================================
+# Jupyter
+# ============================================================
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# ============================================================
+# OS / temp
+# ============================================================
+*.log
+*.tmp
+*.bak
+*.orig
+*~
+
+# Office lock files (Word/Excel/PowerPoint open-file markers)
+~$*

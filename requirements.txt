@@ -1,0 +1,24 @@
+# --- Core ML / Vision ---
+paddlepaddle>=2.6.0
+paddleocr>=2.10.0
+
+# --- Image Processing ---
+opencv-python>=4.8.0
+Pillow>=10.0.0
+numpy>=1.24.0
+
+# --- PDF Processing ---
+pypdfium2>=4.0.0
+pdfplumber>=0.10.0
+
+# --- Web Server ---
+fastapi>=0.104.0
+uvicorn[standard]>=0.24.0
+python-multipart>=0.0.6
+
+# --- Export ---
+python-pptx>=0.6.21
+
+# --- Utilities ---
+python-dotenv>=1.0.0
+requests>=2.31.0

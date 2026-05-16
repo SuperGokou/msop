@@ -1,0 +1,1717 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>领益智造 - 工程图纸OCR验证工具</title>
+<link rel="icon" type="image/png" href="/static/favicon.png">
+<style>
+  /* ================================================================
+     CSS Reset & Variables
+     ================================================================ */
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --bg-primary: #ffffff;
+    --bg-secondary: #f5f5f7;
+    --bg-viewer: rgba(236, 236, 240, 0.3);
+    --border: rgba(0, 0, 0, 0.1);
+    --text-primary: #0a0a0a;
+    --text-secondary: #717182;
+    --accent: #030213;
+    --accent-light: rgba(3, 2, 19, 0.1);
+    --accent-progress: rgba(3, 2, 19, 0.2);
+    --header-bg: #ffffff;
+    --card-active: #e9ebef;
+    --card-hover: #f0f0f4;
+    --icon-bg: #ececf0;
+    --btn-shadow: 0px 4px 6px rgba(0, 0, 0, 0.1);
+    --radius-sm: 4px;
+    --radius-md: 8px;
+    --radius-lg: 10px;
+    --font-sans: "Inter", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+    --font-mono: "Consolas", "Source Code Pro", monospace;
+    --sidebar-w: 320px;
+    --panel-w: 384px;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ================================================================
+     Header
+     ================================================================ */
+  .header {
+    height: 52px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+    flex-shrink: 0;
+  }
+
+  .header-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .header-logo {
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .header-logo svg { width: 24px; height: 24px; }
+
+  .header-title {
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 28px;
+    color: var(--text-primary);
+  }
+
+  .header-subtitle {
+    font-size: 14px;
+    color: var(--text-secondary);
+    line-height: 20px;
+  }
+
+  .header-btn {
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-md);
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    color: var(--text-secondary);
+  }
+
+  .header-btn:hover { background: var(--icon-bg); }
+
+  /* ================================================================
+     Main Layout: three-panel
+     ================================================================ */
+  .main {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+  }
+
+  /* ================================================================
+     Left Sidebar
+     ================================================================ */
+  .sidebar {
+    width: var(--sidebar-w);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+
+  /* Upload Zone */
+  .upload-zone {
+    margin: 16px;
+    border: 2px dashed var(--border);
+    border-radius: var(--radius-lg);
+    background: rgba(236, 236, 240, 0.2);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 32px 16px 20px;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    flex-shrink: 0;
+  }
+
+  .upload-zone.dragover {
+    border-color: var(--accent);
+    background: rgba(236, 236, 240, 0.5);
+  }
+
+  .upload-zone svg {
+    width: 48px;
+    height: 48px;
+    color: var(--text-secondary);
+    margin-bottom: 16px;
+  }
+
+  .upload-zone h3 {
+    font-size: 18px;
+    font-weight: 500;
+    line-height: 27px;
+    text-align: center;
+  }
+
+  .upload-zone .upload-desc {
+    font-size: 14px;
+    color: var(--text-secondary);
+    text-align: center;
+    margin-top: 8px;
+  }
+
+  .upload-zone .upload-hint {
+    font-size: 12px;
+    color: var(--text-secondary);
+    text-align: center;
+    margin-top: 4px;
+  }
+
+  .upload-input { display: none; }
+
+  /* Separator */
+  .sep {
+    height: 1px;
+    background: var(--border);
+    flex-shrink: 0;
+  }
+
+  /* Batch Progress */
+  .batch-progress {
+    padding: 16px 16px 12px;
+    flex-shrink: 0;
+  }
+
+  .batch-progress-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+
+  .batch-progress-label {
+    font-size: 14px;
+    color: var(--text-primary);
+  }
+
+  .batch-progress-count {
+    font-size: 14px;
+    font-family: var(--font-mono);
+    color: var(--text-secondary);
+  }
+
+  .progress-bar {
+    height: 8px;
+    background: var(--accent-progress);
+    border-radius: 9999px;
+    overflow: hidden;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 9999px;
+    transition: width 0.3s ease;
+    width: 0%;
+  }
+
+  /* File Queue */
+  .queue-header {
+    padding: 16px 16px 12px;
+    flex-shrink: 0;
+  }
+
+  .queue-header h3 {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .file-queue {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 8px 8px;
+  }
+
+  .file-queue::-webkit-scrollbar { width: 4px; }
+  .file-queue::-webkit-scrollbar-track { background: transparent; }
+  .file-queue::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .file-item {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 12px;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    margin-bottom: 4px;
+    transition: background 0.15s;
+  }
+
+  .file-item:hover { background: var(--card-hover); }
+  .file-item.active { background: var(--card-active); }
+
+  .file-icon {
+    width: 48px;
+    height: 48px;
+    background: var(--icon-bg);
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .file-icon svg { width: 24px; height: 24px; color: var(--text-secondary); }
+
+  .file-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .file-name {
+    font-size: 14px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .file-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  /* Status indicators */
+  .status-dot {
+    width: 16px;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .status-dot--pending .dot {
+    width: 8px; height: 8px;
+    border: 2px solid #9ca3af;
+    border-radius: 50%;
+  }
+
+  .status-dot--processing .dot {
+    width: 12px; height: 12px;
+    border: 2px solid #717182;
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  .status-dot--completed svg { color: #10b981; }
+  .status-dot--needs_review svg { color: #f59e0b; }
+  .status-dot--error svg { color: #ef4444; }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+
+  /* ================================================================
+     Center: Image Viewer
+     ================================================================ */
+  .viewer {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    padding: 24px;
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .viewer-container {
+    flex: 1;
+    background: var(--bg-viewer);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .viewer-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    color: var(--text-secondary);
+    font-size: 16px;
+  }
+
+  .viewer-empty svg { width: 64px; height: 64px; opacity: 0.3; }
+
+  /* Image wrapper for zoom/pan */
+  .image-wrapper {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    cursor: grab;
+    display: none;
+  }
+
+  .image-wrapper.active { display: block; }
+  .image-wrapper.dragging { cursor: grabbing; }
+
+  .image-wrapper img {
+    position: absolute;
+    transform-origin: 0 0;
+    max-width: none;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  /* Bbox overlays */
+  .bbox-overlay {
+    position: absolute;
+    border: 2.5px solid #e74c3c;
+    border-radius: 2px;
+    pointer-events: auto;
+    cursor: pointer;
+    transition: box-shadow 0.15s;
+  }
+
+  .bbox-overlay:hover,
+  .bbox-overlay.highlight {
+    box-shadow: 0 0 0 3px rgba(231, 76, 60, 0.3);
+  }
+
+  .bbox-label {
+    position: absolute;
+    top: -22px;
+    left: 0;
+    background: #fff;
+    color: #e74c3c;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 3px;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    border: 1px solid rgba(231, 76, 60, 0.3);
+  }
+
+  /* Zoom toolbar */
+  .viewer-toolbar {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    display: flex;
+    gap: 8px;
+    z-index: 10;
+  }
+
+  .viewer-btn {
+    width: 36px;
+    height: 36px;
+    background: #eceef2;
+    border-radius: var(--radius-md);
+    border: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: var(--btn-shadow);
+    transition: background 0.15s;
+  }
+
+  .viewer-btn:hover { background: #dfe1e5; }
+  .viewer-btn svg { width: 16px; height: 16px; }
+
+  /* Page navigation */
+  .page-nav {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(255, 255, 255, 0.95);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1px;
+    padding-left: 16px;
+    box-shadow: var(--btn-shadow);
+    z-index: 10;
+    display: none;
+  }
+
+  .page-nav.visible { display: flex; }
+
+  .page-nav-btn {
+    width: 36px;
+    height: 36px;
+    border: none;
+    background: transparent;
+    border-radius: var(--radius-md);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    color: var(--text-primary);
+  }
+
+  .page-nav-btn:disabled { opacity: 0.3; cursor: default; }
+  .page-nav-btn:not(:disabled):hover { background: var(--icon-bg); }
+  .page-nav-btn svg { width: 16px; height: 16px; }
+
+  .page-nav-text {
+    font-size: 14px;
+    font-family: var(--font-mono);
+    white-space: nowrap;
+    padding: 0 8px;
+  }
+
+  /* ================================================================
+     Right Panel: Data Validation
+     ================================================================ */
+  .validation-panel {
+    width: var(--panel-w);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+
+  .validation-header {
+    padding: 16px;
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .validation-header h2 {
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 30px;
+    margin-bottom: 12px;
+  }
+
+  .export-row {
+    display: flex;
+    gap: 8px;
+  }
+
+  .export-btn {
+    flex: 1;
+    height: 32px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: #fff;
+    font-size: 14px;
+    font-weight: 500;
+    font-family: var(--font-sans);
+    color: var(--text-primary);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: background 0.15s;
+  }
+
+  .export-btn:hover { background: var(--card-hover); }
+  .export-btn:disabled { opacity: 0.4; cursor: default; }
+  .export-btn svg { width: 16px; height: 16px; }
+
+  .approval-toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .toggle-switch {
+    position: relative;
+    width: 36px;
+    height: 20px;
+    flex-shrink: 0;
+  }
+
+  .toggle-switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+  }
+
+  .toggle-slider {
+    position: absolute;
+    inset: 0;
+    background: #ccc;
+    border-radius: 20px;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+
+  .toggle-slider::before {
+    content: "";
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    left: 2px;
+    bottom: 2px;
+    background: #fff;
+    border-radius: 50%;
+    transition: transform 0.2s;
+  }
+
+  .toggle-switch input:checked + .toggle-slider {
+    background: var(--accent);
+  }
+
+  .toggle-switch input:checked + .toggle-slider::before {
+    transform: translateX(16px);
+  }
+
+  .toggle-label {
+    font-size: 13px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  /* Callout list */
+  .callout-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .callout-list::-webkit-scrollbar { width: 4px; }
+  .callout-list::-webkit-scrollbar-track { background: transparent; }
+  .callout-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .callout-card {
+    position: relative;
+    border: 2px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+
+  .callout-card:hover { border-color: rgba(0, 0, 0, 0.2); }
+  .callout-card.approved { border-color: #10b981; background: rgba(16, 185, 129, 0.04); }
+  .callout-card.flagged { border-color: #f59e0b; background: rgba(245, 158, 11, 0.04); }
+
+  .callout-delete {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 22px;
+    height: 22px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transition: opacity 0.15s, background 0.15s, color 0.15s;
+    padding: 0;
+  }
+  .callout-card:hover .callout-delete { opacity: 1; }
+  .callout-delete:hover { background: rgba(239, 68, 68, 0.1); color: #ef4444; }
+  .callout-delete svg { width: 14px; height: 14px; }
+
+  .callout-top {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .callout-badge {
+    width: 32px;
+    height: 32px;
+    background: var(--accent-light);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    flex-shrink: 0;
+  }
+
+  .callout-text-input {
+    flex: 1;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    border: none;
+    background: transparent;
+    outline: none;
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    min-width: 0;
+  }
+
+  .callout-text-input:focus {
+    background: rgba(236, 236, 240, 0.5);
+  }
+
+  .callout-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .callout-btn {
+    flex: 1;
+    height: 32px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: #fff;
+    font-size: 14px;
+    font-weight: 500;
+    font-family: var(--font-sans);
+    color: var(--text-primary);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: background 0.15s, border-color 0.15s;
+  }
+
+  .callout-btn:hover { background: var(--card-hover); }
+  .callout-btn svg { width: 16px; height: 16px; }
+
+  .callout-btn.active-approve {
+    background: rgba(16, 185, 129, 0.1);
+    border-color: #10b981;
+    color: #059669;
+  }
+
+  .callout-btn.active-flag {
+    background: rgba(245, 158, 11, 0.1);
+    border-color: #f59e0b;
+    color: #d97706;
+  }
+
+  /* FAI fields grid */
+  .callout-fai-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px 8px;
+  }
+
+  .fai-field {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .fai-field label {
+    font-size: 11px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    min-width: 32px;
+    flex-shrink: 0;
+  }
+
+  .fai-field input {
+    flex: 1;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    border: none;
+    background: transparent;
+    outline: none;
+    padding: 2px 4px;
+    border-radius: var(--radius-sm);
+    min-width: 0;
+  }
+
+  .fai-field input:focus {
+    background: rgba(236, 236, 240, 0.5);
+  }
+
+  .callout-cc-badge {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    flex-shrink: 0;
+  }
+
+  .callout-cc-badge.cc {
+    background: rgba(239, 68, 68, 0.15);
+    color: #dc2626;
+  }
+
+  .callout-cc-badge.sc {
+    background: rgba(245, 158, 11, 0.15);
+    color: #d97706;
+  }
+
+  .callout-empty {
+    color: var(--text-secondary);
+    font-style: italic;
+    text-align: center;
+    padding: 40px 0;
+    font-size: 14px;
+  }
+</style>
+</head>
+<body>
+
+<!-- ================================================================
+     Header
+     ================================================================ -->
+<header class="header">
+  <div class="header-left">
+    <div class="header-logo">
+      <svg viewBox="0 0 40 40" width="28" height="28">
+        <circle cx="20" cy="20" r="18" fill="#FF8C00"/>
+        <text x="20" y="28" text-anchor="middle" fill="white" font-size="24" font-family="serif" font-style="italic" font-weight="bold">π</text>
+      </svg>
+    </div>
+    <span class="header-title">领益智造</span>
+    <span class="header-subtitle">工程图纸OCR验证工具</span>
+  </div>
+</header>
+
+<!-- ================================================================
+     Main Layout
+     ================================================================ -->
+<div class="main">
+
+  <!-- Left Sidebar -->
+  <aside class="sidebar">
+    <div class="upload-zone" id="uploadZone">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        <polyline points="17 8 12 3 7 8"/>
+        <line x1="12" y1="3" x2="12" y2="15"/>
+      </svg>
+      <h3>批量上传</h3>
+      <p class="upload-desc">拖放文件到此处或点击浏览</p>
+      <p class="upload-hint">最多上传 100 个 PDF/PNG 文件</p>
+      <input type="file" class="upload-input" id="fileInput" multiple accept=".pdf,.png,.jpg,.jpeg,.bmp,.tiff,.tif">
+    </div>
+
+    <div style="padding: 0 16px 8px; display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
+      <label style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); cursor: pointer;">
+        <input type="checkbox" id="fastModeToggle" style="accent-color: var(--accent);">
+        快速模式 (跳过DeepSeek解析)
+      </label>
+    </div>
+
+    <div class="sep"></div>
+
+    <div class="batch-progress" id="batchProgress" style="display:none">
+      <div class="batch-progress-header">
+        <span class="batch-progress-label">批量进度</span>
+        <span class="batch-progress-count" id="progressCount">0/0</span>
+      </div>
+      <div class="progress-bar">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+    </div>
+
+    <div class="sep" id="progressSep" style="display:none"></div>
+
+    <div class="queue-header" id="queueHeader" style="display:none">
+      <h3>处理队列</h3>
+    </div>
+
+    <div class="file-queue" id="fileQueue"></div>
+  </aside>
+
+  <!-- Center Viewer -->
+  <section class="viewer">
+    <div class="viewer-container" id="viewerContainer">
+      <!-- Empty state -->
+      <div class="viewer-empty" id="viewerEmpty">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2"/>
+          <circle cx="8.5" cy="8.5" r="1.5"/>
+          <polyline points="21 15 16 10 5 21"/>
+        </svg>
+        <span>上传图纸文件开始检测</span>
+      </div>
+
+      <!-- Image wrapper (hidden until image loaded) -->
+      <div class="image-wrapper" id="imageWrapper">
+        <img id="viewerImage" alt="Engineering drawing">
+        <div id="bboxContainer"></div>
+      </div>
+
+      <!-- Toolbar -->
+      <div class="viewer-toolbar" id="viewerToolbar" style="display:none">
+        <button class="viewer-btn" id="btnZoomIn" title="放大">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            <line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/>
+          </svg>
+        </button>
+        <button class="viewer-btn" id="btnZoomOut" title="缩小">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+            <line x1="8" y1="11" x2="14" y2="11"/>
+          </svg>
+        </button>
+        <button class="viewer-btn" id="btnZoomReset" title="适应窗口">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Page navigation -->
+      <div class="page-nav" id="pageNav">
+        <button class="page-nav-btn" id="btnPrevPage" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"/>
+          </svg>
+        </button>
+        <span class="page-nav-text" id="pageNavText">图像 1 / 1</span>
+        <button class="page-nav-btn" id="btnNextPage" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="9 18 15 12 9 6"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Right Panel: Validation -->
+  <aside class="validation-panel">
+    <div class="validation-header">
+      <h2>OCR验证</h2>
+      <div class="export-row">
+        <button class="export-btn" id="btnExportCsv" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          导出CSV
+        </button>
+        <button class="export-btn" id="btnExportPptx" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          导出PPT
+        </button>
+      </div>
+      <div class="approval-toggle-row">
+        <label class="toggle-switch">
+          <input type="checkbox" id="approvalRequiredToggle" checked>
+          <span class="toggle-slider"></span>
+        </label>
+        <label class="toggle-label" for="approvalRequiredToggle">需要批准才能导出</label>
+      </div>
+    </div>
+    <div class="callout-list" id="calloutList">
+      <p class="callout-empty">上传并处理图纸后显示检测结果</p>
+    </div>
+  </aside>
+
+</div>
+
+<!-- ================================================================
+     JavaScript
+     ================================================================ -->
+<script>
+(function () {
+  "use strict";
+
+  // ------------------------------------------------------------------
+  // State
+  // ------------------------------------------------------------------
+  const state = {
+    jobId: null,
+    files: [],         // Array of file objects from API
+    selectedFileId: null,
+    selectedPage: 0,
+    zoom: 1.0,
+    panX: 0,
+    panY: 0,
+    imgWidth: 0,
+    imgHeight: 0,
+    completedCount: 0,
+    totalFiles: 0,
+  };
+
+  // ------------------------------------------------------------------
+  // DOM refs
+  // ------------------------------------------------------------------
+  const $ = (sel) => document.querySelector(sel);
+  const uploadZone = $("#uploadZone");
+  const fileInput = $("#fileInput");
+  const batchProgress = $("#batchProgress");
+  const progressSep = $("#progressSep");
+  const progressCount = $("#progressCount");
+  const progressFill = $("#progressFill");
+  const queueHeader = $("#queueHeader");
+  const fileQueue = $("#fileQueue");
+  const viewerEmpty = $("#viewerEmpty");
+  const imageWrapper = $("#imageWrapper");
+  const viewerImage = $("#viewerImage");
+  const bboxContainer = $("#bboxContainer");
+  const viewerToolbar = $("#viewerToolbar");
+  const pageNav = $("#pageNav");
+  const pageNavText = $("#pageNavText");
+  const calloutList = $("#calloutList");
+
+  // SVG icon templates.
+  const ICON_FILE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+  const ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+  const ICON_ALERT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>';
+  const ICON_CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
+
+  // ------------------------------------------------------------------
+  // Upload
+  // ------------------------------------------------------------------
+  uploadZone.addEventListener("click", () => fileInput.click());
+
+  uploadZone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    uploadZone.classList.add("dragover");
+  });
+
+  uploadZone.addEventListener("dragleave", () => {
+    uploadZone.classList.remove("dragover");
+  });
+
+  uploadZone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    uploadZone.classList.remove("dragover");
+    if (e.dataTransfer.files.length > 0) {
+      handleFiles(e.dataTransfer.files);
+    }
+  });
+
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files.length > 0) {
+      handleFiles(fileInput.files);
+    }
+  });
+
+  async function handleFiles(fileList) {
+    const fastMode = document.getElementById("fastModeToggle").checked;
+    const formData = new FormData();
+    for (const f of fileList) {
+      formData.append("files", f);
+    }
+
+    try {
+      const url = "/api/upload" + (fastMode ? "?fast_mode=true" : "");
+      const resp = await fetch(url, { method: "POST", body: formData });
+      if (!resp.ok) {
+        const err = await resp.json();
+        alert(err.detail || "Upload failed");
+        return;
+      }
+      const data = await resp.json();
+      state.jobId = data.job_id;
+      state.totalFiles = data.file_count;
+      state.completedCount = 0;
+
+      // Show progress UI.
+      batchProgress.style.display = "";
+      progressSep.style.display = "";
+      queueHeader.style.display = "";
+      updateProgress();
+
+      // Fetch initial job state.
+      await fetchJobState();
+
+      // Connect SSE.
+      connectSSE(data.job_id);
+    } catch (e) {
+      alert("Upload error: " + e.message);
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // SSE
+  // ------------------------------------------------------------------
+  function connectSSE(jobId) {
+    const es = new EventSource("/api/jobs/" + jobId + "/stream");
+
+    es.onmessage = (evt) => {
+      const event = JSON.parse(evt.data);
+      handleSSEEvent(event);
+    };
+
+    es.onerror = () => {
+      es.close();
+      // Fetch final state as fallback.
+      fetchJobState();
+    };
+  }
+
+  function handleSSEEvent(event) {
+    switch (event.type) {
+      case "file_start":
+        updateFileStatus(event.file_id, "processing");
+        break;
+      case "page_done":
+        // Refresh state for this file.
+        fetchJobState();
+        break;
+      case "file_done":
+        updateFileStatus(event.file_id, event.status);
+        state.completedCount++;
+        updateProgress();
+        // Auto-select first completed file.
+        if (!state.selectedFileId) {
+          selectFile(event.file_id, 0);
+        } else if (state.selectedFileId === event.file_id) {
+          // Refresh current view.
+          loadCurrentPage();
+        }
+        fetchJobState();
+        break;
+      case "error":
+        updateFileStatus(event.file_id, "error");
+        state.completedCount++;
+        updateProgress();
+        fetchJobState();
+        break;
+      case "job_done":
+        // Enable export buttons.
+        $("#btnExportCsv").disabled = false;
+        $("#btnExportPptx").disabled = false;
+        fetchJobState();
+        break;
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Job state
+  // ------------------------------------------------------------------
+  async function fetchJobState() {
+    if (!state.jobId) return;
+    try {
+      const resp = await fetch("/api/jobs/" + state.jobId);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      state.files = data.files;
+      renderFileQueue();
+
+      // If viewing a file, update callout list.
+      if (state.selectedFileId) {
+        renderCallouts();
+      }
+    } catch (e) {
+      // Silently ignore.
+    }
+  }
+
+  function updateProgress() {
+    progressCount.textContent = state.completedCount + "/" + state.totalFiles;
+    const pct = state.totalFiles > 0
+      ? (state.completedCount / state.totalFiles) * 100
+      : 0;
+    progressFill.style.width = pct + "%";
+  }
+
+  function updateFileStatus(fileId, status) {
+    const item = document.querySelector('[data-file-id="' + fileId + '"]');
+    if (!item) return;
+    const statusEl = item.querySelector(".file-status");
+    if (statusEl) {
+      statusEl.innerHTML = renderStatusIcon(status) + "<span>" + statusLabel(status) + "</span>";
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // File Queue rendering
+  // ------------------------------------------------------------------
+  function renderFileQueue() {
+    fileQueue.innerHTML = "";
+    for (const f of state.files) {
+      const div = document.createElement("div");
+      div.className = "file-item" + (f.file_id === state.selectedFileId ? " active" : "");
+      div.dataset.fileId = f.file_id;
+      div.innerHTML =
+        '<div class="file-icon">' + ICON_FILE + '</div>' +
+        '<div class="file-info">' +
+          '<div class="file-name" title="' + escHtml(f.original_name) + '">' + escHtml(f.original_name) + '</div>' +
+          '<div class="file-status">' + renderStatusIcon(f.status) + '<span>' + statusLabel(f.status) + '</span></div>' +
+        '</div>';
+      div.addEventListener("click", () => selectFile(f.file_id, 0));
+      fileQueue.appendChild(div);
+    }
+  }
+
+  function renderStatusIcon(status) {
+    switch (status) {
+      case "completed":
+        return '<div class="status-dot status-dot--completed">' + ICON_CHECK + '</div>';
+      case "needs_review":
+        return '<div class="status-dot status-dot--needs_review">' + ICON_ALERT + '</div>';
+      case "processing":
+        return '<div class="status-dot status-dot--processing"><div class="dot"></div></div>';
+      case "error":
+        return '<div class="status-dot status-dot--error">' + ICON_ALERT + '</div>';
+      default:
+        return '<div class="status-dot status-dot--pending">' + ICON_CLOCK + '</div>';
+    }
+  }
+
+  function statusLabel(status) {
+    const labels = {
+      pending: "待处理",
+      processing: "处理中",
+      completed: "已完成",
+      needs_review: "需要审查",
+      error: "错误",
+    };
+    return labels[status] || status;
+  }
+
+  // ------------------------------------------------------------------
+  // File/Page selection
+  // ------------------------------------------------------------------
+  function selectFile(fileId, pageIndex) {
+    state.selectedFileId = fileId;
+    state.selectedPage = pageIndex || 0;
+
+    // Highlight in queue.
+    document.querySelectorAll(".file-item").forEach((el) => {
+      el.classList.toggle("active", el.dataset.fileId === fileId);
+    });
+
+    loadCurrentPage();
+    renderCallouts();
+    updatePageNav();
+  }
+
+  function loadCurrentPage() {
+    const f = state.files.find((x) => x.file_id === state.selectedFileId);
+    if (!f) return;
+
+    const pageCount = f.pages.length;
+    if (pageCount === 0) {
+      // File not yet processed.
+      viewerEmpty.style.display = "";
+      imageWrapper.classList.remove("active");
+      viewerToolbar.style.display = "none";
+      pageNav.classList.remove("visible");
+      return;
+    }
+
+    // Show image.
+    viewerEmpty.style.display = "none";
+    imageWrapper.classList.add("active");
+    viewerToolbar.style.display = "";
+
+    const imgUrl = "/api/jobs/" + state.jobId + "/files/" + state.selectedFileId
+      + "/pages/" + state.selectedPage + "/image";
+
+    viewerImage.onload = () => {
+      state.imgWidth = viewerImage.naturalWidth;
+      state.imgHeight = viewerImage.naturalHeight;
+      fitToView();
+      renderBboxOverlays();
+    };
+    viewerImage.src = imgUrl;
+
+    updatePageNav();
+  }
+
+  function updatePageNav() {
+    const f = state.files.find((x) => x.file_id === state.selectedFileId);
+    if (!f || f.pages.length <= 1) {
+      pageNav.classList.remove("visible");
+      return;
+    }
+    pageNav.classList.add("visible");
+    pageNavText.textContent = "图像 " + (state.selectedPage + 1) + " / " + f.pages.length;
+    $("#btnPrevPage").disabled = state.selectedPage <= 0;
+    $("#btnNextPage").disabled = state.selectedPage >= f.pages.length - 1;
+  }
+
+  $("#btnPrevPage").addEventListener("click", () => {
+    if (state.selectedPage > 0) {
+      state.selectedPage--;
+      loadCurrentPage();
+      renderCallouts();
+    }
+  });
+
+  $("#btnNextPage").addEventListener("click", () => {
+    const f = state.files.find((x) => x.file_id === state.selectedFileId);
+    if (f && state.selectedPage < f.pages.length - 1) {
+      state.selectedPage++;
+      loadCurrentPage();
+      renderCallouts();
+    }
+  });
+
+  // ------------------------------------------------------------------
+  // Image Viewer: zoom & pan
+  // ------------------------------------------------------------------
+  function fitToView() {
+    const container = $("#viewerContainer");
+    const cw = container.clientWidth - 48;
+    const ch = container.clientHeight - 48;
+    if (state.imgWidth === 0 || state.imgHeight === 0) return;
+
+    const scaleX = cw / state.imgWidth;
+    const scaleY = ch / state.imgHeight;
+    state.zoom = Math.min(scaleX, scaleY, 1.0);
+    state.panX = (cw - state.imgWidth * state.zoom) / 2 + 24;
+    state.panY = (ch - state.imgHeight * state.zoom) / 2 + 24;
+    applyTransform();
+  }
+
+  function applyTransform() {
+    viewerImage.style.transform =
+      "translate(" + state.panX + "px, " + state.panY + "px) scale(" + state.zoom + ")";
+    // Move bbox container to match.
+    bboxContainer.style.transform =
+      "translate(" + state.panX + "px, " + state.panY + "px) scale(" + state.zoom + ")";
+    bboxContainer.style.transformOrigin = "0 0";
+  }
+
+  // Zoom buttons.
+  $("#btnZoomIn").addEventListener("click", () => {
+    state.zoom = Math.min(state.zoom * 1.25, 5.0);
+    applyTransform();
+  });
+
+  $("#btnZoomOut").addEventListener("click", () => {
+    state.zoom = Math.max(state.zoom / 1.25, 0.1);
+    applyTransform();
+  });
+
+  $("#btnZoomReset").addEventListener("click", () => fitToView());
+
+  // Mouse wheel zoom.
+  imageWrapper.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const delta = e.deltaY > 0 ? 0.9 : 1.1;
+    const newZoom = Math.min(Math.max(state.zoom * delta, 0.1), 5.0);
+
+    // Zoom toward mouse position.
+    const rect = imageWrapper.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+
+    state.panX = mx - (mx - state.panX) * (newZoom / state.zoom);
+    state.panY = my - (my - state.panY) * (newZoom / state.zoom);
+    state.zoom = newZoom;
+    applyTransform();
+  }, { passive: false });
+
+  // Pan with mouse drag.
+  let isDragging = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let panStartX = 0;
+  let panStartY = 0;
+
+  imageWrapper.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    isDragging = true;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    panStartX = state.panX;
+    panStartY = state.panY;
+    imageWrapper.classList.add("dragging");
+  });
+
+  window.addEventListener("mousemove", (e) => {
+    if (!isDragging) return;
+    state.panX = panStartX + (e.clientX - dragStartX);
+    state.panY = panStartY + (e.clientY - dragStartY);
+    applyTransform();
+  });
+
+  window.addEventListener("mouseup", () => {
+    isDragging = false;
+    imageWrapper.classList.remove("dragging");
+  });
+
+  // ------------------------------------------------------------------
+  // Bounding box overlays
+  // ------------------------------------------------------------------
+  function renderBboxOverlays() {
+    bboxContainer.innerHTML = "";
+    const f = state.files.find((x) => x.file_id === state.selectedFileId);
+    if (!f) return;
+    const page = f.pages[state.selectedPage];
+    if (!page) return;
+
+    page.callouts.forEach((c, idx) => {
+      const [x1, y1, x2, y2] = c.bbox;
+      const div = document.createElement("div");
+      div.className = "bbox-overlay";
+      div.dataset.index = idx;
+      div.style.left = x1 + "px";
+      div.style.top = y1 + "px";
+      div.style.width = (x2 - x1) + "px";
+      div.style.height = (y2 - y1) + "px";
+
+      const label = document.createElement("span");
+      label.className = "bbox-label";
+      label.textContent = c.number;
+      div.appendChild(label);
+
+      div.addEventListener("click", (e) => {
+        e.stopPropagation();
+        highlightCallout(idx);
+      });
+
+      bboxContainer.appendChild(div);
+    });
+  }
+
+  function highlightCallout(idx) {
+    // Highlight bbox.
+    document.querySelectorAll(".bbox-overlay").forEach((el) => {
+      el.classList.toggle("highlight", parseInt(el.dataset.index) === idx);
+    });
+
+    // Scroll callout card into view.
+    const card = document.querySelector('.callout-card[data-index="' + idx + '"]');
+    if (card) {
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+      card.style.transition = "box-shadow 0.3s";
+      card.style.boxShadow = "0 0 0 3px rgba(231, 76, 60, 0.3)";
+      setTimeout(() => { card.style.boxShadow = ""; }, 1500);
+    }
+  }
+
+  // Pan to a specific callout.
+  function panToCallout(idx) {
+    const f = state.files.find((x) => x.file_id === state.selectedFileId);
+    if (!f) return;
+    const page = f.pages[state.selectedPage];
+    if (!page || idx >= page.callouts.length) return;
+
+    const c = page.callouts[idx];
+    const [x1, y1, x2, y2] = c.bbox;
+    const cx = (x1 + x2) / 2;
+    const cy = (y1 + y2) / 2;
+
+    const container = $("#viewerContainer");
+    const cw = container.clientWidth;
+    const ch = container.clientHeight;
+
+    state.panX = cw / 2 - cx * state.zoom;
+    state.panY = ch / 2 - cy * state.zoom;
+    applyTransform();
+
+    // Highlight.
+    document.querySelectorAll(".bbox-overlay").forEach((el) => {
+      el.classList.toggle("highlight", parseInt(el.dataset.index) === idx);
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Callout list rendering
+  // ------------------------------------------------------------------
+  function renderCallouts() {
+    const f = state.files.find((x) => x.file_id === state.selectedFileId);
+    if (!f) {
+      calloutList.innerHTML = '<p class="callout-empty">上传并处理图纸后显示检测结果</p>';
+      return;
+    }
+
+    const page = f.pages[state.selectedPage];
+    if (!page || page.callouts.length === 0) {
+      calloutList.innerHTML = '<p class="callout-empty">暂无检测结果</p>';
+      return;
+    }
+
+    calloutList.innerHTML = "";
+    page.callouts.forEach((c, idx) => {
+      // Hide deleted callouts.
+      if (c.status === "deleted") return;
+
+      const card = document.createElement("div");
+      card.className = "callout-card" + (c.status === "approved" ? " approved" : c.status === "flagged" ? " flagged" : "");
+      card.dataset.index = idx;
+
+      // Show only dimension text (strip the leading number from full_text).
+      var dimText = c.user_text || stripNumber(c.full_text, c.number);
+
+      // CC/SC badge.
+      var ccBadge = "";
+      if (c.cc_sc === "CC") {
+        ccBadge = '<span class="callout-cc-badge cc">CC</span>';
+      } else if (c.cc_sc === "SC") {
+        ccBadge = '<span class="callout-cc-badge sc">SC</span>';
+      }
+
+      card.innerHTML =
+        '<button class="callout-delete" data-idx="' + idx + '" title="删除">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
+        '</button>' +
+        '<div class="callout-top">' +
+          '<div class="callout-badge">' + c.value + '</div>' +
+          ccBadge +
+          '<input class="callout-text-input" type="text" value="' + escAttr(dimText) + '" data-idx="' + idx + '" data-field="text">' +
+        '</div>' +
+        '<div class="callout-fai-grid">' +
+          faiField("CC/SC", c.cc_sc || "", idx, "cc_sc") +
+          faiField("Nom", c.nominal || "", idx, "nominal") +
+          faiField("Tol+", c.tol_plus || "", idx, "tol_plus") +
+          faiField("Tol-", c.tol_minus || "", idx, "tol_minus") +
+          faiField("说明", c.description || "", idx, "description") +
+          faiField("设备", c.machine || "", idx, "machine") +
+          faiField("治具", c.fixture || "", idx, "fixture") +
+        '</div>' +
+        '<div class="callout-actions">' +
+          '<button class="callout-btn btn-approve' + (c.status === "approved" ? " active-approve" : "") + '" data-idx="' + idx + '">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' +
+            '批准' +
+          '</button>' +
+          '<button class="callout-btn btn-flag' + (c.status === "flagged" ? " active-flag" : "") + '" data-idx="' + idx + '">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>' +
+            '标记' +
+          '</button>' +
+        '</div>';
+
+      // Click card to pan viewer to this callout.
+      card.addEventListener("click", (e) => {
+        if (e.target.closest(".callout-btn") || e.target.closest(".callout-delete") || e.target.closest("input")) return;
+        panToCallout(idx);
+      });
+
+      calloutList.appendChild(card);
+    });
+
+    // Event delegation for buttons, delete, and inputs.
+    calloutList.addEventListener("click", handleCalloutClick);
+    calloutList.addEventListener("click", handleCalloutDelete);
+    calloutList.addEventListener("change", handleCalloutFieldChange);
+  }
+
+  function faiField(label, value, idx, field) {
+    return '<div class="fai-field">' +
+      '<label>' + label + '</label>' +
+      '<input type="text" value="' + escAttr(value) + '" data-idx="' + idx + '" data-field="' + field + '">' +
+    '</div>';
+  }
+
+  let _calloutClickBound = false;
+
+  function handleCalloutClick(e) {
+    const btn = e.target.closest(".callout-btn");
+    if (!btn) return;
+    const idx = parseInt(btn.dataset.idx);
+    const isApprove = btn.classList.contains("btn-approve");
+    const newStatus = isApprove ? "approved" : "flagged";
+    updateCalloutAPI(idx, {status: newStatus});
+  }
+
+  function handleCalloutDelete(e) {
+    const btn = e.target.closest(".callout-delete");
+    if (!btn) return;
+    e.stopPropagation();
+    const idx = parseInt(btn.dataset.idx);
+    if (confirm("确定删除该标注吗？删除后导出数据将不包含此条。")) {
+      updateCalloutAPI(idx, {status: "deleted"});
+    }
+  }
+
+  function handleCalloutFieldChange(e) {
+    const input = e.target.closest("input[data-field]");
+    if (!input) return;
+    const idx = parseInt(input.dataset.idx);
+    const field = input.dataset.field;
+    if (field === "text") {
+      updateCalloutAPI(idx, {text: input.value});
+    } else {
+      var body = {};
+      body[field] = input.value;
+      updateCalloutAPI(idx, body);
+    }
+  }
+
+  async function updateCalloutAPI(idx, bodyOrText, status) {
+    if (!state.jobId || !state.selectedFileId) return;
+    var body;
+    if (typeof bodyOrText === "object" && bodyOrText !== null) {
+      body = bodyOrText;
+    } else {
+      body = {};
+      if (bodyOrText !== null && bodyOrText !== undefined) body.text = bodyOrText;
+      if (status !== null && status !== undefined) body.status = status;
+    }
+
+    try {
+      const resp = await fetch(
+        "/api/jobs/" + state.jobId + "/files/" + state.selectedFileId +
+        "/pages/" + state.selectedPage + "/callouts/" + idx,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }
+      );
+      if (resp.ok) {
+        await fetchJobState();
+      }
+    } catch (e) {
+      // Silently ignore.
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Export
+  // ------------------------------------------------------------------
+  function countCalloutStats() {
+    var total = 0, approved = 0;
+    var files = (state.files || []);
+    if (state.selectedFileId) {
+      files = files.filter(function(f) { return f.file_id === state.selectedFileId; });
+    }
+    for (var f of files) {
+      for (var p of (f.pages || [])) {
+        for (var c of (p.callouts || [])) {
+          if (c.status === "deleted") continue;
+          total++;
+          if (c.status === "approved") approved++;
+        }
+      }
+    }
+    return { total: total, approved: approved, pending: total - approved };
+  }
+
+  function checkApprovalBeforeExport() {
+    var needApproval = $("#approvalRequiredToggle").checked;
+    if (!needApproval) return { proceed: true, approvedOnly: false };
+
+    var stats = countCalloutStats();
+
+    if (stats.approved === 0) {
+      alert(
+        "当前没有已批准的数据。\n\n" +
+        "AI 检测结果不是 100% 准确，请先逐条审核并点击\"批准\"确认数据无误后再导出。"
+      );
+      return { proceed: false, approvedOnly: true };
+    }
+
+    if (stats.pending > 0) {
+      var ok = confirm(
+        "共 " + stats.total + " 条数据，已批准 " + stats.approved + " 条，" +
+        "剩余 " + stats.pending + " 条未批准。\n\n" +
+        "AI 检测结果不是 100% 准确，未批准的数据将不会导出。\n" +
+        "请确认已批准的数据无误。\n\n" +
+        "继续导出已批准的 " + stats.approved + " 条数据？"
+      );
+      return { proceed: ok, approvedOnly: true };
+    }
+
+    return { proceed: true, approvedOnly: true };
+  }
+
+  function buildExportQs(approvedOnly) {
+    var params = [];
+    if (approvedOnly) params.push("approved_only=true");
+    if (state.selectedFileId) params.push("file_id=" + encodeURIComponent(state.selectedFileId));
+    return params.length ? "?" + params.join("&") : "";
+  }
+
+  $("#btnExportCsv").addEventListener("click", async () => {
+    if (!state.jobId) return;
+    var check = checkApprovalBeforeExport();
+    if (!check.proceed) return;
+    var qs = buildExportQs(check.approvedOnly);
+    try {
+      const resp = await fetch("/api/jobs/" + state.jobId + "/export/csv" + qs, { method: "POST" });
+      if (resp.ok) {
+        const blob = await resp.blob();
+        var fname = state.selectedFileId ? "callouts_" + state.selectedFileId + ".csv" : "callouts_" + state.jobId + ".csv";
+        downloadBlob(blob, fname);
+      } else {
+        var errText = await resp.text().catch(function() { return "Unknown error"; });
+        alert("CSV export failed (" + resp.status + "): " + errText);
+      }
+    } catch (e) {
+      alert("Export failed: " + e.message);
+    }
+  });
+
+  $("#btnExportPptx").addEventListener("click", async () => {
+    if (!state.jobId) return;
+    var check = checkApprovalBeforeExport();
+    if (!check.proceed) return;
+    var qs = buildExportQs(check.approvedOnly);
+    try {
+      const resp = await fetch("/api/jobs/" + state.jobId + "/export/pptx" + qs, { method: "POST" });
+      if (resp.ok) {
+        const blob = await resp.blob();
+        var fname = state.selectedFileId ? "report_" + state.selectedFileId + ".pptx" : "report_" + state.jobId + ".pptx";
+        downloadBlob(blob, fname);
+      } else {
+        var errText = await resp.text().catch(function() { return "Unknown error"; });
+        alert("PPT export failed (" + resp.status + "): " + errText);
+      }
+    } catch (e) {
+      alert("Export failed: " + e.message);
+    }
+  });
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 100);
+  }
+
+  // ------------------------------------------------------------------
+  // Utilities
+  // ------------------------------------------------------------------
+  function escHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function escAttr(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function stripNumber(fullText, number) {
+    // Remove leading circled number + space from full_text.
+    var s = String(fullText);
+    var n = String(number);
+    // Strip all leading occurrences of the number char.
+    while (s.startsWith(n)) {
+      s = s.slice(n.length).trimStart();
+    }
+    // Also strip leading circled-number Unicode chars (U+2460-U+32BF).
+    s = s.replace(/^[\u2460-\u2473\u3251-\u325F\u32B1-\u32BF]+\s*/g, "");
+    return s || fullText;
+  }
+
+})();
+</script>
+
+</body>
+</html>
