@@ -1,458 +1,503 @@
-# Blueprint Vision - 工程图纸尺寸标注OCR验证工具
+<p align="center">
+  <img src="icon.png" alt="Blueprint Vision" height="64" />
+</p>
 
-自动检测工程图纸中的编号标注气泡，提取尺寸文本，生成结构化FAI（首件检验）数据，并通过人工审核纠错机制持续提升准确率。
+<h1 align="center">Blueprint Vision</h1>
 
-## 目录
+<p align="center">
+  <strong>FAI Dimension Extractor for Engineering Drawings</strong><br/>
+  Parse callout bubbles from CAD drawings with Vision Language Models, structure them into First Article Inspection data, and learn from human corrections.
+</p>
 
-- [功能概述](#功能概述)
-- [系统架构](#系统架构)
-- [环境要求](#环境要求)
-- [安装与启动](#安装与启动)
-- [使用流程](#使用流程)
-- [纠错与自学习机制（RAG反馈循环）](#纠错与自学习机制rag反馈循环)
-- [导出与审批控制](#导出与审批控制)
-- [检测管线详解](#检测管线详解)
-- [配置参数说明](#配置参数说明)
-- [项目结构](#项目结构)
-- [常见问题](#常见问题)
-
----
-
-## 功能概述
-
-| 功能 | 说明 |
-|------|------|
-| 多格式支持 | PDF（矢量/扫描）、PNG、JPG、BMP、TIFF |
-| 三路检测管线 | 矢量PDF走pdfplumber（<2秒/页）；扫描件走MiniCPM-V视觉模型；快速模式跳过DeepSeek |
-| 结构化FAI输出 | 9列数据：序号、尺寸编号、CC/SC、标称值、上公差、下公差、说明、设备、治具 |
-| 人工审核验证 | 每条标注可编辑、可批准/标记，支持逐字段修改 |
-| RAG纠错自学习 | 批准的修正持久化到SQLite，后续同类文本自动获得正确示例 |
-| 批量处理 | 一次最多上传100个文件，实时SSE进度推送 |
-| 导出 | CSV（Excel兼容）和PPT（套用模板），支持"仅导出已批准数据"开关 |
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.10+-blue" alt="Python" />
+  <img src="https://img.shields.io/badge/FastAPI-0.128-009688" alt="FastAPI" />
+  <img src="https://img.shields.io/badge/Ollama-MiniCPM--V-purple" alt="Ollama" />
+  <img src="https://img.shields.io/badge/DeepSeek-API-orange" alt="DeepSeek" />
+  <img src="https://img.shields.io/badge/PaddleOCR-2.x-red" alt="PaddleOCR" />
+  <img src="https://img.shields.io/badge/SQLite-WAL-003B57" alt="SQLite" />
+</p>
 
 ---
 
-## 系统架构
+## Features
 
-```
-浏览器（index.html 单页应用）
-    |
-    | HTTP / SSE
-    v
-FastAPI 服务器 (web/server.py)
-    |
-    |--- 上传文件 ---> 创建Job ---> 后台线程处理
-    |                                    |
-    |                     +--------------+--------------+
-    |                     |              |              |
-    |                矢量PDF        扫描件/图片      快速模式
-    |                pdfplumber     MiniCPM-V       MiniCPM-V
-    |                     |              |              |
-    |                     +------+-------+          dim_parser
-    |                            |                  (正则解析)
-    |                       DeepSeek API
-    |                    (结构化FAI解析)
-    |                            |
-    |                    注入纠错示例 <--- corrections.db (SQLite)
-    |                            |
-    |--- 批准/修改 ---> 保存纠错 ---> corrections.db
-    |
-    |--- 导出CSV/PPT ---> 过滤已批准数据 ---> 下载
-```
+- **Three-Pipeline Detection** - Vector PDFs via `pdfplumber` (<2s/page CPU), raster/scans via MiniCPM-V on Ollama, fast mode via regex-only parser
+- **VLM + OCR Hybrid** - Vision model identifies callout content, PaddleOCR locates bubble pixel coordinates
+- **Structured FAI Output** - 9-column data: serial, FAI No., CC/SC, nominal, tol+, tol-, description, machine, fixture
+- **RAG Correction Loop** - Approved edits persist to SQLite and feed back as few-shot examples to DeepSeek prompts
+- **Live Review UI** - Single-page web app with red-box annotated previews, inline field editing, batch approval
+- **Approval-Gated Export** - CSV (Excel-compatible) and PPT (template-based) with optional "approved-only" filter
+- **Real-Time Progress** - Server-Sent Events stream per-file processing status
+- **Batch Processing** - Up to 100 files per job
 
----
-
-## 环境要求
-
-### 硬件
-
-- NVIDIA GPU（推荐 RTX 3090 Ti 或以上，至少4GB显存）
-- CPU模式可运行矢量PDF管线（无需GPU）
-
-### 软件
-
-| 依赖 | 版本 | 用途 |
-|------|------|------|
-| Python | >= 3.9 | 运行环境 |
-| Ollama | 最新版 | 本地VLM推理服务 |
-| MiniCPM-V | openbmb/minicpm-v4.5 | 视觉语言模型（~4GB显存） |
-| DeepSeek API | - | 结构化FAI解析（需API Key） |
-
-### Python依赖
-
-```
-opencv-python >= 4.8.0
-Pillow >= 10.0.0
-numpy >= 1.24.0
-pypdfium2 >= 4.0.0
-pdfplumber >= 0.10.0
-requests >= 2.31.0
-fastapi >= 0.104.0
-uvicorn[standard] >= 0.24.0
-python-multipart >= 0.0.6
-python-pptx >= 0.6.21
-python-dotenv >= 1.0.0
-```
-
----
-
-## 安装与启动
-
-### 1. 安装依赖
+## Quick Start
 
 ```bash
+# Activate Python environment (choose one)
+.\.venv\Scripts\activate          # Local .venv
+conda activate tf                 # Conda tf env
+
+# Install dependencies
 pip install -r requirements.txt
-```
 
-### 2. 配置环境变量
-
-在项目根目录创建 `.env` 文件：
-
-```
-DEEPSEEK_API_KEY=你的DeepSeek API密钥
-```
-
-### 3. 启动Ollama和VLM模型
-
-```bash
-# 安装MiniCPM-V模型（首次需要下载）
+# Start Ollama and pull the vision model
+ollama serve
 ollama pull openbmb/minicpm-v4.5
 
-# Ollama服务默认运行在 http://localhost:11434
+# Configure API keys
+cp .env.example .env
+# Edit .env: DEEPSEEK_API_KEY, QWEN_API_KEY
+
+# Launch the web server
+python run_web.py
 ```
 
-### 4. 启动Web服务器
+| Service | URL |
+|---------|-----|
+| Web UI | http://localhost:8000 |
+| Ollama | http://localhost:11434 |
+| DeepSeek API | https://api.deepseek.com/v1 |
 
-```bash
-python run_web.py                  # 默认端口8000，自动打开浏览器
-python run_web.py --port 3000      # 自定义端口
-python run_web.py --no-browser     # 不自动打开浏览器
-```
+## Prerequisites
 
-启动后访问 **http://localhost:8000**
+- **Python** 3.10+ (3.9 works with `eval_type_backport` for `str \| None` syntax)
+- **Ollama** with `openbmb/minicpm-v4.5` (~4 GB VRAM)
+  ```bash
+  ollama serve
+  ollama pull openbmb/minicpm-v4.5
+  ```
+- **NVIDIA GPU** recommended (RTX 3090+ for sub-minute page processing). CPU mode works for vector PDFs only.
+- **DeepSeek API key** for structured FAI parsing (https://platform.deepseek.com)
+- **Qwen-VL-Max API key** (optional fallback when no GPU; https://dashscope.aliyun.com)
 
----
+## Windows Launcher
 
-## 使用流程
+Two `.bat` files bootstrap everything for non-developer users:
 
-### 基本流程
+| Launcher | Environment | Use When |
+|----------|------------|----------|
+| `START_APP.bat` | Bundled `.miniconda` + `.venv` (auto-downloads on first run) | Fresh machine, no Python setup |
+| `START_APP_CONDA_TF.bat` | System Conda `tf` env | Developer machine with Anaconda |
 
-```
-上传文件 --> 等待处理 --> 查看检测结果 --> 逐条审核修改 --> 批准 --> 导出
-```
-
-### 详细步骤
-
-**第一步：上传文件**
-- 拖拽文件到上传区域，或点击选择文件
-- 支持PDF、PNG、JPG等格式，一次最多100个文件
-- 可勾选"快速模式"跳过DeepSeek解析（更快但只有3列数据）
-
-**第二步：等待处理**
-- 实时进度条显示处理状态
-- 每个文件/页面处理完成后即可查看
-
-**第三步：查看与审核**
-- 左侧：文件列表
-- 中间：带标注的图纸预览（红色框标识检测到的标注）
-- 右侧：每条标注的FAI数据卡片，所有字段均可编辑
-
-**第四步：修改与批准**
-- 直接在输入框中修改错误的字段值
-- 修改后点击"批准"按钮确认
-- **批准操作会同时将修正写入纠错数据库**（详见下文）
-
-**第五步：导出**
-- 点击"导出CSV"或"导出PPT"
-- 开关"需要批准才能导出"默认开启，仅导出已批准的数据
-
----
-
-## 纠错与自学习机制（RAG反馈循环）
-
-这是本系统的核心特性：**用户的每一次修正都会让系统变得更聪明**。
-
-### 工作原理
-
-```
-                    用户修改FAI字段
-                         |
-                    点击"批准"按钮
-                         |
-          +------- 写入 corrections.db -------+
-          |         (持久化存储)               |
-          |                                    |
-    下次上传同类图纸                           |
-          |                                    |
-    提取尺寸文本                              |
-          |                                    |
-    查询 corrections.db                        |
-    找到相似的历史修正                         |
-          |                                    |
-    作为 few-shot 示例                         |
-    注入 DeepSeek 提示词                       |
-          |                                    |
-    DeepSeek 参考示例                          |
-    输出更准确的结果  -------------------------+
-          |
-       循环往复，准确率持续提升
-```
-
-### 三级匹配策略
-
-当新文件需要解析时，系统从纠错数据库中检索相似的历史修正，优先级从高到低：
-
-| 级别 | 匹配方式 | 示例 | 可信度 |
-|------|----------|------|--------|
-| **Tier 1** | 精确文本匹配 | `15.75+0.1/-0.05` 完全一致 | 最高 |
-| **Tier 2** | 数字签名匹配 | 提取所有数字排序后相同，如 `0.02,0.05,45.0` | 高 |
-| **Tier 3** | 公称值匹配 | 首个数值相同（如都是 `45.0`） | 中等 |
-
-每次最多检索5条最相关的修正，注入到DeepSeek的提示词中作为参考示例。
-
-### 提示词注入格式
-
-修正被注入后，DeepSeek收到的提示词类似：
-
-```
-Reference examples from previously verified dimensions:
-  Verified: "15.75+0.1/-0.05" => nominal="15.75", tol_plus="+0.1", tol_minus="-0.05", ...
-  Verified: "Phi45.00-0.02-0.05" => nominal="Phi45", tol_plus="-0.02", tol_minus="-0.05", ...
-
-Parse the following callout entries:
-- Callout 1: "15.75+0.10/-0.05"
-- Callout 2: "Phi45+/-0.03"
-```
-
-### 数据存储
-
-修正数据存储在 `data/corrections.db`（SQLite数据库），表结构：
-
-| 字段 | 说明 |
-|------|------|
-| `raw_text` | 原始尺寸文本 |
-| `normalized` | 标准化后的文本（用于精确匹配，UNIQUE约束） |
-| `nominal` | 标称值 |
-| `tol_plus` | 上公差 |
-| `tol_minus` | 下公差 |
-| `cc_sc` | 关键质量特性（CC/SC//） |
-| `description` | 尺寸说明 |
-| `machine` | 测量设备 |
-| `fixture` | 治具 |
-| `numeric_sig` | 数字签名（用于Tier 2匹配） |
-| `created_at` | 首次创建时间 |
-| `updated_at` | 最近更新时间 |
-
-### 关键设计决策
-
-1. **只有批准才会学习** -- 中间编辑不会写入纠错库，避免半成品数据污染
-2. **覆盖语义** -- 同一标准化文本再次批准时，以最新修正为准（无重复）
-3. **冷启动兼容** -- 纠错库为空时，系统行为与不启用纠错完全一致
-4. **token预算可控** -- 每条示例约80 token，最多5条 = 400 token，不会超出限制
-5. **跨会话持久** -- SQLite文件在服务器重启后保留，知识不会丢失
-6. **线程安全** -- WAL模式 + 写入锁，支持并发读写
-
-### 准确率提升曲线
-
-```
-修正数量    准确率提升幅度
-  0-10     基线（纯模型输出）
- 10-30     显著提升（常见模式覆盖）
- 30-50     高原期（核心模式已覆盖）
- 50+       边际递减（新模式越来越少）
-```
-
-对于同一产品线（如电池盖板），通常20-50条修正即可覆盖大部分常见尺寸模式。
-
-### 什么会改善 vs 什么不会
-
-| 会改善 | 不会改善 |
-|--------|----------|
-| DeepSeek对尺寸文本的解析（标称值、公差、说明等） | VLM对图纸的视觉识别（是否漏检标注） |
-| 相同/相似尺寸的一致性输出 | 全新未见过的尺寸格式 |
-| 公差格式解析（+0.1/-0.05 vs +/-0.1） | 图纸扫描质量导致的OCR错误 |
-| 测量设备和治具的正确选择 | 标注气泡的定位精度 |
-
----
-
-## 导出与审批控制
-
-### "需要批准才能导出"开关
-
-位于右侧验证面板的导出按钮下方，默认**开启**。
-
-| 开关状态 | 审批情况 | 导出行为 |
-|---------|---------|---------|
-| 开启 | 0条已批准 | 弹窗提示："请先审核批准后再导出，AI不是100%准确" |
-| 开启 | 部分已批准 | 确认框显示统计："共X条，已批准Y条，Z条未批准不导出" |
-| 开启 | 全部已批准 | 直接导出所有数据 |
-| 关闭 | 任意 | 直接导出全部数据（不过滤） |
-
-### 推荐工作流
-
-```
-1. 上传图纸 --> 处理完成
-2. 逐条检查FAI数据
-3. 修正错误字段（标称值、公差、说明等）
-4. 每条确认无误后点"批准"  <-- 同时触发纠错学习
-5. 全部批准后点导出         <-- 仅导出已验证数据
-```
-
-这个流程实现了**双重保障**：
-- 导出的数据经过人工验证，质量可靠
-- 每次验证同时训练系统，下次同类数据更准确
-
----
-
-## 检测管线详解
-
-### 管线1：矢量PDF（pdfplumber，CPU，<2秒/页）
-
-适用于从CAD软件直接导出的PDF（文字可选中）。
-
-```
-矢量PDF --> pdfplumber提取 --> 查找贝塞尔圆弧（标注气泡）
-                |
-                +--> 匹配圆弧内的数字字符
-                |
-                +--> 提取圆弧周围的尺寸文本
-                |
-                +--> DeepSeek结构化解析 --> FAI数据
-```
-
-### 管线2：扫描件/图片（MiniCPM-V，GPU，约120秒/页）
-
-适用于扫描件PDF或拍照图片。
-
-```
-扫描件 --> 300DPI渲染 --> MiniCPM-V检测（Ollama）
-               |
-               +--> 大图自动四象限切割（>2500px）
-               |
-               +--> 去重合并
-               |
-               +--> DeepSeek结构化解析 --> FAI数据
-```
-
-### 管线3：快速模式（MiniCPM-V + 正则，无API调用）
-
-不调用DeepSeek，使用本地正则解析器，只输出3列（序号、标称值、文本）。
-
-```
-图片 --> MiniCPM-V检测 --> dim_parser正则解析 --> 3列数据
-```
-
----
-
-## 配置参数说明
-
-### 核心配置（src/config.py）
-
-| 参数 | 默认值 | 说明 |
-|------|--------|------|
-| `LOCAL_VLM_BASE_URL` | `http://localhost:11434` | Ollama服务地址 |
-| `LOCAL_VLM_MODEL` | `openbmb/minicpm-v4.5` | 视觉模型名称 |
-| `LOCAL_VLM_TIMEOUT` | 120秒 | 模型推理超时 |
-| `PDF_DPI` | 300 | PDF转图片分辨率 |
-| `DEEPSEEK_API_BASE` | `https://api.deepseek.com/v1` | DeepSeek接口地址 |
-| `DEEPSEEK_MODEL` | `deepseek-chat` | 文本模型名称 |
-| `DEEPSEEK_TIMEOUT` | 60秒 | API调用超时 |
-| `DEEPSEEK_MAX_RETRIES` | 3 | 失败重试次数 |
-| `CORRECTIONS_DB_PATH` | `data/corrections.db` | 纠错数据库路径 |
-| `CORRECTIONS_MAX_EXAMPLES` | 5 | 每批次最多注入的示例数 |
-| `MERGE_X_GAP` | 80px | 标注与文本的水平合并距离 |
-| `MAX_CALLOUT_VALUE` | 999 | 标注编号最大值 |
-
-### 环境变量（.env）
-
-```
-DEEPSEEK_API_KEY=your_api_key_here
-```
-
----
-
-## 项目结构
+## Architecture
 
 ```
 numberDetect/
-|-- main.py                 # CLI批处理入口
-|-- run_web.py              # Web服务器启动器
-|-- requirements.txt        # Python依赖
-|-- .env                    # 环境变量（API密钥）
-|
-|-- src/                    # 核心检测逻辑
-|   |-- config.py           # 全局配置与提示词
-|   |-- file_reader.py      # 文件加载（PNG/PDF）
-|   |-- detector.py         # CalloutResult 数据模型
-|   |-- local_vlm.py        # MiniCPM-V 视觉模型客户端
-|   |-- vector_extractor.py # 矢量PDF空间锚点管线
-|   |-- api_client.py       # DeepSeek API客户端（含纠错注入）
-|   |-- annotator.py        # 图像标注（红框+Unicode标签）
-|   |-- circle_detector.py  # OpenCV圆形检测（备用）
-|   +-- report_generator.py # HTML报告生成
-|
-|-- web/                    # Web服务器
-|   |-- server.py           # FastAPI应用与API端点
-|   |-- jobs.py             # 内存任务存储与数据模型
-|   |-- processing.py       # 后台处理管线
-|   |-- correction_store.py # SQLite纠错存储（RAG）
-|   |-- text_utils.py       # 文本标准化工具
-|   |-- dim_parser.py       # 正则尺寸解析器（快速模式）
-|   +-- export_pptx.py      # PPT导出
-|
-|-- static/                 # 前端
-|   |-- index.html          # 单页应用（嵌入式React）
-|   +-- favicon.png         # 浏览器图标
-|
-|-- data/                   # 输入文件与数据
-|   |-- png/                # PNG图片
-|   |-- pdf/                # PDF文件
-|   +-- corrections.db      # 纠错数据库（自动创建）
-|
-+-- output/                 # 生成输出（CLI模式）
-    |-- annotated/          # 标注后的图片
-    +-- reports/            # HTML报告
+├── run_web.py                # Web server entrypoint (UTF-8 + browser launcher)
+├── main.py                   # CLI batch processor
+│
+├── src/                      # Core detection logic
+│   ├── config.py             # Global config, model routes, prompts
+│   ├── file_reader.py        # PDF/PNG loading (pypdfium2 + Pillow)
+│   ├── detector.py           # CalloutResult data model
+│   ├── local_vlm.py          # MiniCPM-V client + PaddleOCR positioner
+│   ├── vector_extractor.py   # pdfplumber Bezier-circle pipeline
+│   ├── api_client.py         # DeepSeek client with RAG injection
+│   ├── annotator.py          # Red-box + Unicode label renderer
+│   ├── circle_detector.py    # OpenCV Hough fallback
+│   └── report_generator.py   # HTML report builder
+│
+├── web/                      # FastAPI server
+│   ├── server.py             # Routes (upload, SSE, export)
+│   ├── jobs.py               # In-memory JobStore, dataclasses
+│   ├── processing.py         # Background pipeline orchestrator
+│   ├── correction_store.py   # SQLite RAG store (WAL mode)
+│   ├── text_utils.py         # Dimension text normalization
+│   ├── dim_parser.py         # Regex parser (fast-mode fallback)
+│   └── export_pptx.py        # python-pptx template-based export
+│
+├── static/                   # Single-page frontend
+│   ├── index.html            # Embedded React, no build step
+│   └── favicon.png
+│
+├── TEMPLATE_DIR/
+│   ├── template.pptx         # 21-slide PPT template (covers + summary + per-FAI)
+│   └── template.xlsx         # FAI Excel template
+│
+└── data/
+    ├── pdf/                  # Input PDFs (gitignored — company files)
+    ├── png/                  # Input images
+    └── corrections.db        # SQLite RAG correction store (gitignored)
 ```
 
----
+## System Design
 
-## 常见问题
+### High-Level Architecture
 
-### Q: 服务器启动后浏览器显示旧界面？
-**A:** 按 `Ctrl+Shift+R` 强制刷新浏览器，清除缓存加载最新代码。
+```mermaid
+graph TB
+    subgraph Client["Frontend (Embedded React SPA)"]
+        UI[Single-Page App]
+        UPLOAD[Drag-and-Drop Upload]
+        REVIEW[Per-Callout Review Panel]
+        EXPORT[Approval-Gated Export]
+    end
 
-### Q: 矢量PDF走了扫描件管线，速度很慢？
-**A:** 检查PDF是否真正是矢量格式（文字可选中）。部分PDF看似矢量实际是扫描件嵌入。
+    subgraph Server["Backend (FastAPI + Uvicorn)"]
+        ROUTER[REST + SSE Routes]
+        JOBSTORE[In-Memory JobStore]
+        DISPATCH[Pipeline Dispatcher]
+    end
 
-### Q: DeepSeek API调用失败？
-**A:** 检查 `.env` 中的 `DEEPSEEK_API_KEY` 是否正确。系统会自动降级为 dim_parser 正则解析。
+    subgraph Pipelines["Detection Pipelines"]
+        VEC[Vector Extractor<br/>pdfplumber + Bezier]
+        VLM[Local VLM<br/>MiniCPM-V via Ollama]
+        OCR[PaddleOCR<br/>Position Finder]
+        FAST[Regex Parser<br/>dim_parser]
+    end
 
-### Q: MiniCPM-V/Ollama连接失败？
-**A:** 确认Ollama服务正在运行（`ollama serve`），且已下载模型（`ollama pull openbmb/minicpm-v4.5`）。
+    subgraph External["External Services"]
+        OLLAMA[Ollama Daemon<br/>localhost:11434]
+        DS[DeepSeek API<br/>FAI Parser]
+        QWEN[Qwen-VL-Max API<br/>No-GPU Fallback]
+    end
 
-### Q: 纠错数据库在哪里？
-**A:** 位于 `data/corrections.db`，首次批准时自动创建。可用任何SQLite工具查看内容。
+    subgraph Storage["Persistence"]
+        CORR[corrections.db<br/>SQLite WAL]
+        TPL[template.pptx<br/>Page-8 Layout]
+    end
 
-### Q: 如何清空纠错数据库重新开始？
-**A:** 删除 `data/corrections.db` 文件，重启服务器即可。系统会自动创建空数据库。
+    UPLOAD --> ROUTER
+    ROUTER --> JOBSTORE
+    JOBSTORE --> DISPATCH
+    DISPATCH -->|Vector PDF| VEC
+    DISPATCH -->|Raster/Scan| VLM
+    DISPATCH -->|Fast Mode| FAST
+    VLM --> OLLAMA
+    VLM --> OCR
+    VEC --> DS
+    VLM --> DS
+    DISPATCH --> QWEN
+    DS <-->|few-shot examples| CORR
+    REVIEW -->|approved edits| CORR
+    EXPORT --> TPL
 
-### Q: 两位数标注（48、49等）经常识别错误？
-**A:** 这是VLM的已知局限。VLM提示词已特别强调两位数识别。建议在验证面板手动修正后批准，系统会通过纠错机制逐步改善。
+    style Client fill:#EFF6FF,stroke:#2563EB,stroke-width:2px
+    style Server fill:#F0FDF4,stroke:#10B981,stroke-width:2px
+    style Pipelines fill:#FEF3C7,stroke:#D97706,stroke-width:2px
+    style External fill:#F5F3FF,stroke:#8B5CF6,stroke-width:2px
+    style Storage fill:#FFF7ED,stroke:#F59E0B,stroke-width:2px
+```
 
-### Q: 标题栏/注释文字被误识别为标注？
-**A:** 系统通过内容过滤（而非位置过滤）排除标题栏文本。如仍有误检，可在验证面板中标记或忽略。
+### Data Flow Pipeline
 
----
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant FE as Web UI
+    participant BE as FastAPI
+    participant DET as Detector
+    participant DS as DeepSeek
+    participant DB as corrections.db
 
-## 技术栈
+    U->>FE: Drag PDF/PNG
+    FE->>BE: POST /api/upload
+    BE->>BE: Create JobData
+    BE-->>FE: { job_id }
 
-| 层级 | 技术 | 说明 |
-|------|------|------|
-| 前端 | HTML + JavaScript | 单文件应用，无构建步骤 |
-| 后端 | FastAPI + Uvicorn | 异步ASGI服务器 |
-| 视觉检测 | MiniCPM-V (Ollama) | 本地运行，约4GB显存 |
-| 文本解析 | DeepSeek API | 结构化FAI数据提取 |
-| 矢量提取 | pdfplumber | 贝塞尔曲线+空间锚点 |
-| 图像处理 | OpenCV + Pillow | 图片加载与Unicode标注 |
-| 数据库 | SQLite (WAL模式) | 纠错存储，线程安全 |
-| 导出 | python-pptx | 套用模板生成PPT报告 |
+    FE->>BE: GET /api/jobs/{id}/stream (SSE)
+
+    par Background Processing
+        BE->>DET: Pipeline route
+        alt Vector PDF
+            DET->>DET: pdfplumber: find Bezier circles
+            DET->>DET: Match digits inside circles
+            DET->>DET: Extract adjacent text
+        else Raster / Scan
+            DET->>DET: Split image into 4 quadrants
+            DET->>DET: VLM scan per quadrant
+            DET->>DET: PaddleOCR locate numbers
+            DET->>DET: Merge VLM text + OCR bbox
+        end
+        DET->>DB: Query similar past corrections
+        DB-->>DET: Top-5 few-shot examples
+        DET->>DS: Batch parse with injected examples
+        DS-->>DET: FAI 9-column data
+        DET->>BE: Store annotated image + callouts
+        BE-->>FE: SSE event: page_done
+    end
+
+    U->>FE: Edit FAI fields, click Approve
+    FE->>BE: PUT /api/jobs/.../callouts/{i}
+    BE->>DB: UPSERT verified correction
+
+    U->>FE: Click Export PPT
+    FE->>BE: POST /api/jobs/{id}/export/pptx
+    BE->>BE: Filter approved-only
+    BE-->>FE: PPTX binary stream
+```
+
+### Three-Pipeline Detection Router
+
+```mermaid
+flowchart TD
+    START([Input file]) --> EXT{File extension?}
+
+    EXT -->|.pdf| VECCHECK{Vector PDF?<br/>pdfplumber finds text + curves}
+    EXT -->|.png/.jpg/.bmp/.tiff| RASTER[Raster pipeline]
+
+    VECCHECK -->|Yes| VECTOR[Vector Pipeline<br/>~2s per page CPU]
+    VECCHECK -->|No| RASTER
+
+    VECTOR --> V1[Find small Bezier circles<br/>3-40pt diameter]
+    V1 --> V2[Match ASCII digits inside circles]
+    V2 --> V3[Extract dimension text<br/>within MERGE_X_GAP=80px]
+
+    RASTER --> R1{Image > 2500px?}
+    R1 -->|Yes| R2[Split into 4 overlapping quadrants]
+    R1 -->|No| R3[Single full image]
+    R2 --> VLM[MiniCPM-V VLM Scan]
+    R3 --> VLM
+    VLM --> V4[VLM emits: number + dimension text<br/>JSON, no coordinates]
+    V4 --> OCR[PaddleOCR full-image scan]
+    OCR --> V5[Match digit text → pixel bbox]
+    V5 --> MERGE[Merge: VLM content + OCR position]
+
+    V3 --> FASTCHECK{Fast mode?}
+    MERGE --> FASTCHECK
+
+    FASTCHECK -->|No| DEEPSEEK[DeepSeek API batch parse]
+    FASTCHECK -->|Yes| REGEX[Local dim_parser regex]
+
+    DEEPSEEK --> RAG[Inject top-5 corrections<br/>from corrections.db]
+    RAG --> FAI[9-column FAI output]
+    REGEX --> FAI3[3-column output only]
+
+    FAI --> DONE([Annotated image + structured data])
+    FAI3 --> DONE
+
+    style START fill:#3B82F6,color:#fff
+    style DONE fill:#10B981,color:#fff
+    style VECTOR fill:#FEF3C7,stroke:#D97706
+    style VLM fill:#F5F3FF,stroke:#8B5CF6
+    style DEEPSEEK fill:#FFF7ED,stroke:#F59E0B
+    style RAG fill:#FEE2E2,stroke:#DC2626
+```
+
+### RAG Correction Loop
+
+```mermaid
+graph LR
+    subgraph Detection["Detection Phase"]
+        VLM_OUT[Raw VLM/Vector Output]
+        DS_IN[DeepSeek Prompt]
+    end
+
+    subgraph Review["Human Review"]
+        EDIT[User edits FAI fields]
+        APPROVE[Click Approve]
+    end
+
+    subgraph RAG["SQLite RAG Store"]
+        T1[Tier 1: Exact text match<br/>UNIQUE on normalized]
+        T2[Tier 2: Numeric signature<br/>sorted digits]
+        T3[Tier 3: Nominal value match<br/>first number]
+    end
+
+    VLM_OUT --> DS_IN
+    RAG -.->|inject top-5 examples| DS_IN
+    DS_IN -->|FAI output| EDIT
+    EDIT --> APPROVE
+    APPROVE -->|UPSERT| T1
+    T1 --> T2
+    T2 --> T3
+
+    style Detection fill:#F0FDF4,stroke:#10B981
+    style Review fill:#EFF6FF,stroke:#2563EB
+    style RAG fill:#FEE2E2,stroke:#DC2626
+```
+
+### How It Works
+
+1. **Upload** a PDF or image via drag-and-drop. The server creates a job and streams progress over SSE.
+2. **Route** to the right pipeline: vector PDFs go to `pdfplumber`, scans go to the VLM, fast mode skips DeepSeek.
+3. **Detect** callout bubbles: vector pipeline finds Bezier circles; raster pipeline uses MiniCPM-V (content) + PaddleOCR (position).
+4. **Enrich** raw text via DeepSeek API into 9 structured FAI columns. Similar past corrections from SQLite are injected as few-shot examples.
+5. **Review** each callout in the UI. Edit any field, then click Approve — the correction persists to `corrections.db`.
+6. **Export** to CSV or PPT (template-based). The "approved only" toggle filters out unverified rows by default.
+
+## API Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/api/upload` | Create a job from one or more files (multipart) |
+| `GET` | `/api/jobs/{job_id}/stream` | SSE stream of per-file progress events |
+| `GET` | `/api/jobs/{job_id}` | Job snapshot with all files, pages, callouts |
+| `GET` | `/api/jobs/{job_id}/files/{file_id}/pages/{page}/image` | Original page image (PNG) |
+| `GET` | `/api/jobs/{job_id}/files/{file_id}/pages/{page}/annotated` | Page image with red-box overlays |
+| `PUT` | `/api/jobs/.../callouts/{index}` | Update one callout (status, fields). Approve writes to RAG store. |
+| `POST` | `/api/jobs/{job_id}/export/csv` | Download CSV (Excel-compatible) |
+| `POST` | `/api/jobs/{job_id}/export/pptx` | Download PPT (template-based) |
+
+## Supported Models
+
+| Model | Role | Where |
+|-------|------|-------|
+| `openbmb/minicpm-v4.5` | Vision (callout + text recognition) | Local Ollama |
+| `qwen-vl-max` | Vision fallback when no GPU | Aliyun DashScope |
+| `deepseek-chat` | Structured FAI parsing | DeepSeek API |
+| `PaddleOCR` (ch) | Bubble position locator | Local CPU/GPU |
+
+## FAI Parsing Logic
+
+The DeepSeek system prompt encodes Chinese battery cap drawing conventions:
+
+| Field | Source | Default / Rule |
+|-------|--------|----------------|
+| `nominal` | Parsed value | Keep prefixes (Phi, R, M, C). Empty for GD&T |
+| `tol_plus` | Upper tolerance | Default per GB/T 1804-f (0.5-6mm: +0.05, 6-30mm: +0.10, 30-120mm: +0.15) |
+| `tol_minus` | Lower tolerance | Same defaults, sign-flipped |
+| `cc_sc` | Significance | `/` default. `SC` for sealing/critical-fit. `CC` only for safety-critical |
+| `description` | Feature description | Specific Chinese term (e.g. 顶盖片厚度, 注液孔直径) |
+| `machine` | Measurement equipment | `MIC` micrometer, `CA` caliper, `HG` height gauge, `OMM` optical |
+| `fixture` | Holding fixture | `Free` default |
+
+## Configuration
+
+`.env` file (copy from `.env.example`):
+
+```env
+DEEPSEEK_API_KEY=sk-...                                    # Required
+QWEN_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+QWEN_API_KEY=sk-...                                        # Optional fallback
+QWEN_MODEL_NAME=qwen-vl-max
+
+# Optional remote Ollama (when no local GPU)
+# OLLAMA_BASE_URL=https://ollama.com
+# OLLAMA_API_KEY=...
+```
+
+Constants in `src/config.py`:
+
+| Constant | Default | Purpose |
+|----------|---------|---------|
+| `PDF_DPI` | 300 | PDF render resolution |
+| `LOCAL_VLM_TIMEOUT` | 120s | Ollama call ceiling |
+| `DEEPSEEK_TIMEOUT` | 60s | DeepSeek API ceiling |
+| `DEEPSEEK_MAX_RETRIES` | 3 | Retry on transient failures |
+| `CORRECTIONS_MAX_EXAMPLES` | 5 | Few-shot examples per DeepSeek call |
+| `MERGE_X_GAP` | 80px | Callout → text horizontal proximity |
+| `MAX_CALLOUT_VALUE` | 999 | Reject implausible callout numbers |
+
+## Tech Stack
+
+| Layer | Technology |
+|-------|-----------|
+| Frontend | HTML + embedded React (no build step) |
+| Backend | FastAPI 0.128 + Uvicorn |
+| Vision Model | MiniCPM-V 4B via Ollama (local) / Qwen-VL-Max (cloud) |
+| Text Parser | DeepSeek Chat API |
+| OCR | PaddleOCR 2.x (Chinese mode) |
+| Vector PDF | pdfplumber + pypdfium2 |
+| Image | OpenCV + Pillow |
+| Database | SQLite (WAL mode) |
+| Export | python-pptx + XlsxWriter |
+| Runtime | Python 3.10+ (3.9 with `eval_type_backport`) |
+
+## Limitations
+
+- **VLM mispairs numbers and dimension text** on dense drawings (12+ callouts). See [V2 Roadmap](#future-development).
+- **Two-digit callouts** (48, 49, 51) often misread. Manual correction trains the RAG store, but cold start is rough.
+- **Title-block text** occasionally bleeds into callout detection despite content filtering.
+- **Single-page focus** — multi-page PDFs are processed but no cross-page reasoning.
+- **No detection confidence score** in current UI. All callouts surfaced equally; user must review every row.
+- **Vector circle detection** assumes 4-Bezier-curve representation; some CAD exporters emit polygons or splines instead.
+
+## Future Development
+
+### Roadmap
+
+```mermaid
+timeline
+    title Blueprint Vision Development Roadmap
+    section v1.x (Current)
+        Three-pipeline detection : RAG correction loop
+        Template-based PPT export : Approval-gated review UI
+    section v2.0 (Next)
+        Qwen-VL-Max grounding : Spatial coordinate output
+        Bubble ROI slicing : Per-callout VLM inference
+        Evaluation harness : Ground-truth test set
+    section v3.0 (Future)
+        YOLO bubble detector : Finetuned on 50 labeled images
+        Confidence scoring : Low-confidence row highlighting
+        Multi-page reasoning : Cross-page dimension reference
+    section v4.0 (Vision)
+        Trainable from corrections.db : Image-patch supervision
+        Auto-routing per drawing type : Battery cap, machined parts, sheet metal
+        On-device deployment : Quantized model for tablet QA stations
+```
+
+### Planned Features
+
+#### Near-term (v2.0)
+
+| Feature | Description | Priority |
+|---------|-------------|----------|
+| Switch to Qwen-VL-Max | Replace MiniCPM-V 4B with cloud Qwen-VL-Max for higher recognition accuracy | High |
+| Spatial grounding prompt | Force VLM to emit normalized bubble + text coordinates, validate proximity | High |
+| Evaluation harness | 10-image ground-truth set + automated accuracy metric per error category | High |
+| Bubble ROI slicing | Pre-detect bubbles with OpenCV, crop 200×200 ROI, run VLM per-bubble | Medium |
+| Debug overlay UI | Visualize VLM input, OCR boxes, confidence per callout for diagnosis | Medium |
+| Per-callout confidence | Combine VLM logprobs + OCR conf + pairing distance into one score | Medium |
+
+#### Mid-term (v3.0)
+
+| Feature | Description | Priority |
+|---------|-------------|----------|
+| YOLO bubble detector | Finetuned on ~50 labeled drawings, replaces heuristic circle finder | High |
+| Multi-page reasoning | Cross-reference dimensions on a drawing's view sheets and detail sheets | Medium |
+| Tolerance source detection | Identify which dimensions use GB/T 1804-f default vs explicit tolerance | Medium |
+| GD&T symbol recognition | Parse flatness, concentricity, perpendicularity glyphs from drawings | Medium |
+| Batch correction approval | Approve multiple callouts at once with shared edits | Low |
+
+#### Long-term (v4.0)
+
+| Feature | Description | Priority |
+|---------|-------------|----------|
+| Self-supervised training | Use corrections.db as labeled data to retrain detection model | Exploratory |
+| Drawing-type routing | Auto-detect part family (battery cap, sheet metal, machined) and adjust prompts | Exploratory |
+| On-device deployment | Quantized model running on tablet for shop-floor QA stations | Exploratory |
+| MES / QMS integration | Push FAI data directly to Manufacturing Execution Systems | Exploratory |
+| OCR-free vector reasoning | For 100% vector PDFs, skip OCR entirely and use geometric features | Exploratory |
+
+### Architecture Evolution
+
+```mermaid
+graph LR
+    subgraph Current["v1.x (Current)"]
+        A1[MiniCPM-V 4B] --> A2[PaddleOCR]
+        A2 --> A3[DeepSeek API]
+        A3 --> A4[corrections.db]
+    end
+
+    subgraph Next["v2.0 (Next)"]
+        B1[Qwen-VL-Max<br/>w/ grounding] --> B2[Bubble ROI slicer]
+        B2 --> B3[DeepSeek API]
+        B3 --> B4[corrections.db]
+        B5[eval harness] -.-> B1
+    end
+
+    subgraph Future["v3.0+ (Future)"]
+        C1[YOLO detector] --> C2[Qwen-VL-Max ROI]
+        C2 --> C3[DeepSeek API]
+        C3 --> C4[corrections.db]
+        C5[Confidence scorer] --> C6[Active learning loop]
+        C4 --> C6
+        C6 --> C1
+    end
+
+    Current --> Next --> Future
+
+    style Current fill:#FEF3C7,stroke:#D97706,stroke-width:2px
+    style Next fill:#EFF6FF,stroke:#2563EB,stroke-width:2px
+    style Future fill:#F0FDF4,stroke:#10B981,stroke-width:2px
+```
+
+### Contributing
+
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/my-feature`)
+3. Set up the dev environment (`pip install -r requirements.txt`)
+4. Run the server (`python run_web.py --no-browser`)
+5. Submit a pull request
